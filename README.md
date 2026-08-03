@@ -1,6 +1,12 @@
 # Local Code Browser
 
-A dependency-free, read-only browser for a local source tree and its Git history. It uses Python's `ThreadingHTTPServer` and serves a native ES module frontend from `static/js`.
+A read-only browser for a local source tree and its Git history. It uses Python's `ThreadingHTTPServer` and serves a native ES module frontend from `static/js`. No pip or npm installation is required.
+
+## Requirements
+
+- Python 3
+- Git for repository status, diffs, history, and Git-aware project search
+- A modern browser with native ES module support
 
 ## Usage
 
@@ -11,15 +17,17 @@ python3 server.py
 python3 server.py /path/to/project --no-open
 ```
 
-The default address is `http://127.0.0.1:8787/`. Use `--host` and `--port` to change it. To expose the browser over a trusted Tailscale network, for example:
+The server browses the current directory by default, listens at `http://127.0.0.1:8787/`, and opens that address in the default browser. Use `--no-open`, `--host`, and `--port` to change this behavior.
+
+To expose the browser over a trusted Tailscale network, for example:
 
 ```sh
 python3 server.py /path/to/project --host 0.0.0.0 --no-open
 ```
 
-There is no authentication. Only bind to `0.0.0.0` or another non-loopback address on a trusted network, and rely on the host firewall or Tailscale access controls to restrict access.
+There is no authentication, authorization, or TLS. A client that can reach the server can browse hidden, Git-ignored, and `.git` contents under the configured root, and the API reports that root's absolute path. Only bind to a non-loopback address on a trusted network, and use the host firewall or Tailscale access controls to restrict access.
 
-Validate the backend configuration without starting the server:
+Check that the root can be opened and report whether the required static assets exist without starting the server:
 
 ```sh
 python3 server.py --check
@@ -28,34 +36,52 @@ python3 server.py --check
 ## Features
 
 - Lazy directory exploration, including hidden and Git-ignored entries
-- VS Code-inspired file and folder icons for common languages and file formats
-- UTF-8 source viewing with Highlight.js syntax highlighting and a 2 MiB size limit
+- Seti file and folder icons for common languages and file formats
+- Multiple source and diff tabs with automatic two-second refresh
+- UTF-8 source viewing with Highlight.js syntax highlighting and change markers
+- Project search and in-file find with match-case, whole-word, and result navigation controls
 - Pan and zoom previews for PNG, JPEG, GIF, WebP, AVIF, APNG, BMP, ICO, and SVG files
-- Multipage PDF rendering with pan, zoom, and memory-bounded viewport tiles
+- Multipage PDF rendering with pan, zoom, and viewport tile cleanup
 - Git branch and working-tree status, including staged, unstaged, renamed, deleted, conflicted, and untracked files
-- Unified working-tree and untracked-file diffs
-- Responsive Diff2Html views with context, layout, and text-wrapping controls
-- Commit history, changed files, root commits, rename information, and per-file commit diffs
-- Root containment checks that block path traversal and symlink escapes
+- Unified tracked and untracked-file diffs
+- Responsive Diff2Html views with context, layout, text-wrapping, and linked-scroll controls
+- Root-scoped commit history, changed files, root commits, rename information, and per-file commit diffs
+- Root containment checks that reject path traversal and paths resolving outside the configured root
 
-The server is read-only. It handles API operations with `GET`, does not provide file-writing operations, and invokes Git with optional locking disabled. It never stages, commits, resets, checks out, or otherwise mutates the repository.
+The server is read-only. It handles API operations with `GET`, does not provide file-writing operations, and invokes Git with optional locking disabled. It never stages, commits, resets, checks out, or otherwise mutates the browsed repository.
 
-Media is streamed from a separate allowlisted endpoint with MIME sniffing disabled. SVG files are displayed as isolated image resources and served with a restrictive sandbox policy; their markup is never inserted into the application DOM.
+Media eligibility and response types are selected from an extension allowlist; file signatures are not inspected. Media is streamed from a separate endpoint with MIME sniffing disabled. SVG files are displayed as isolated image resources and served with a restrictive sandbox policy; their markup is never inserted into the application DOM.
+
+## Limits And Scope
+
+- Source files and untracked-file diffs are limited to 2 MiB. Recognized images and PDFs are not subject to that byte-size limit.
+- Project search accepts queries up to 256 characters and returns at most 500 results. It skips binary, non-UTF-8, and files larger than 2 MiB.
+- In a Git repository, project search uses `git ls-files --exclude-standard`, so ignored files appear in the Explorer but are excluded from search.
+- The tracked working-tree diff compares against `HEAD`, combining staged and unstaged changes.
+- The interface loads 50 root-scoped commits from the current `HEAD`; the API accepts a maximum of 100.
+- Git commands time out after 20 seconds.
+- PDF rendering releases off-screen tile canvases, but images and complete PDF documents can still consume memory according to their decoded size.
 
 ## Structure
 
 - `server.py` contains the HTTP routes, CLI, and server startup.
-- `workspace.py` contains safe filesystem browsing; `git_repository.py` contains read-only Git operations.
+- `workspace.py` contains filesystem browsing and search.
+- `git_repository.py` contains read-only Git operations.
+- `static/index.html` and `static/style.css` define the application shell and presentation.
 - `static/js/app.js` wires the API, sidebar, and viewer ES modules together.
 - `static/js/api.js`, `icons.js`, `highlighter.js`, `sidebar.js`, and `viewer.js` contain the frontend concerns.
+- `static/vendor` contains the bundled third-party browser assets and their license notices.
+- `test_server.py` covers the backend, Git integration, and HTTP routes.
 
 ## Syntax Highlighting
 
-Highlight.js `11.11.1` and its common language set are bundled with the tool, along with the CMake grammar, so normal use works without internet access. When a recognized language is not in the local bundle, the browser attempts to load only that grammar from the version-pinned jsDelivr copy of the official Highlight.js CDN release. If the request fails, source remains available as escaped plain text. Source content is never sent to the CDN.
+Highlight.js `11.11.1` and its common language set are bundled with the tool, along with the CMake grammar, so normal use works without internet access. When a recognized language is not in the local bundle, the browser attempts to load only that grammar from the version-pinned jsDelivr copy of the official Highlight.js CDN release. The request URL identifies the grammar but does not include source content. The downloaded script executes in the application page, so block jsDelivr or work offline when source confidentiality requires all code to remain local. If the request fails, source remains available as escaped plain text.
 
-## Icon Attribution
+## Third-Party Notices
 
-The Explorer's base SVG shapes are adapted from [Microsoft Codicons](https://github.com/microsoft/vscode-codicons), copyright Microsoft Corporation and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). File associations and colors are inspired by VS Code's MIT-licensed [Seti icon theme](https://github.com/microsoft/vscode/tree/main/extensions/theme-seti). The SVG shapes were simplified and the extension badges were added for this tool.
+The Explorer's base SVG shapes are adapted from [Microsoft Codicons](https://github.com/microsoft/vscode-codicons), copyright Microsoft Corporation and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The bundled [Seti icon theme](https://github.com/microsoft/vscode/tree/main/extensions/theme-seti) font, associations, and colors are copyright Microsoft Corporation and Jesse Weed and licensed under the MIT license. Its license and attribution notices are retained in `static/vendor/seti`.
 
 Highlight.js is copyright Ivan Sagalaev and contributors and licensed under the BSD 3-Clause license. Its complete license text is retained in `static/vendor/highlightjs/LICENSE`.
 
@@ -68,3 +94,7 @@ PDF.js `6.1.200` is copyright Mozilla Foundation and contributors and licensed u
 ```sh
 python3 test_server.py
 ```
+
+## License
+
+Local Code Browser is available under the MIT License. See `LICENSE`.
