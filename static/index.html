@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181a20">
+  <title>Code Browser</title>
+  <link rel="icon" href="/code-lens-v4-16.png" type="image/png" sizes="16x16">
+  <link rel="icon" href="/code-lens-v4-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/code-lens-v4-180.png" sizes="180x180">
+  <link rel="stylesheet" href="/static/vendor/diff2html/diff2html.min.css">
+  <link rel="stylesheet" href="/static/style.css?v=20260727-61">
+</head>
+<body>
+  <div class="app-shell">
+    <button id="menu-button" class="icon-button menu-button" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+      <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+    </button>
+    <button id="restore-bars-button" class="icon-button restore-bars-button" type="button" aria-label="Show top bars">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l7 7 7-7"/></svg>
+    </button>
+    <button id="file-search-floating-button" class="icon-button file-search-floating-button" type="button" aria-label="Find in file">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    </button>
+
+    <div id="sidebar-overlay" class="sidebar-overlay" hidden></div>
+    <aside id="sidebar" class="sidebar" aria-label="Repository navigation" aria-hidden="true" inert>
+      <div class="sidebar-heading">
+        <div>
+          <strong id="sidebar-repo-name">Repository</strong>
+          <span id="sidebar-repo-path" class="sidebar-repo-path">Connecting...</span>
+        </div>
+        <div class="sidebar-heading-actions">
+          <button id="close-sidebar" class="icon-button close-button" type="button" aria-label="Close navigation">&times;</button>
+          <button id="pin-sidebar" class="icon-button pin-button" type="button" aria-label="Pin navigation" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M7 3v7l-3 4h16l-3-4V3M12 14v8"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="mode-switcher" role="tablist" aria-label="Navigation mode">
+        <button id="explorer-mode" class="mode-button is-active" type="button" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3zM3 6V4h7l2 2"/></svg>
+          Explorer
+        </button>
+        <button id="git-mode" class="mode-button" type="button" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="8" cy="19" r="2"/><path d="M6 7v4a8 8 0 0 0 8 8M8 17V7M10 10c4 0 4-3 6-3"/></svg>
+          Git
+        </button>
+        <button id="search-mode" class="mode-button" type="button" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+          Search
+        </button>
+      </div>
+      <div id="sidebar-content" class="sidebar-content"></div>
+    </aside>
+
+    <main class="workspace">
+      <div id="tabs" class="tabs" role="tablist" aria-label="Open files"></div>
+      <section id="main-content" class="main-content" aria-live="polite"></section>
+    </main>
+    <div id="loading-line" class="loading-line" aria-hidden="true"></div>
+  </div>
+  <script src="/static/vendor/highlightjs/highlight.min.js" defer></script>
+  <script src="/static/vendor/highlightjs/cmake.min.js" defer></script>
+  <script src="/static/vendor/diff2html/diff2html-ui-base.min.js" defer></script>
+  <script type="module" src="/static/js/app.js?v=20260727-50"></script>
+</body>
+</html>
