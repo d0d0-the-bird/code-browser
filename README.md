@@ -1,6 +1,6 @@
 # Local Code Browser
 
-A read-only browser for a local source tree and its Git history. The Go server embeds and serves a native ES module frontend from `static/js`. No npm installation is required.
+A mobile-first, read-only code browser for a local source tree and its Git history, with a responsive interface that also works on desktop. The Go server embeds and serves a native ES module frontend from `static/js`. No npm installation is required.
 
 ## Requirements
 
