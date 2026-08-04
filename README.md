@@ -1,28 +1,35 @@
 # Local Code Browser
 
-A read-only browser for a local source tree and its Git history. It uses Python's `ThreadingHTTPServer` and serves a native ES module frontend from `static/js`. No pip or npm installation is required.
+A mobile-first, read-only code browser for a local source tree and its Git history, with a responsive interface that also works on desktop. The Go server embeds and serves a native ES module frontend from `static/js`. No npm installation is required.
 
 ## Requirements
 
-- Python 3
-- Git for repository status, diffs, history, and Git-aware project search
 - A modern browser with native ES module support
+- Git is optional; the server uses `go-git` by default
 
 ## Usage
 
 From the repository root:
 
 ```sh
-python3 server.py
-python3 server.py /path/to/project --no-open
+./scripts/go.sh run ./cmd/code-browser
+./scripts/go.sh run ./cmd/code-browser /path/to/project --no-open
 ```
 
 The server browses the current directory by default, listens at `http://127.0.0.1:8787/`, and opens that address in the default browser. Use `--no-open`, `--host`, and `--port` to change this behavior.
 
+Use the native Git executable when it is available instead of the default `go-git` backend:
+
+```sh
+./scripts/go.sh run ./cmd/code-browser /path/to/project --native-git
+```
+
+If the executable is unavailable, `--native-git` falls back to `go-git`.
+
 To expose the browser over a trusted Tailscale network, for example:
 
 ```sh
-python3 server.py /path/to/project --host 0.0.0.0 --no-open
+./scripts/go.sh run ./cmd/code-browser /path/to/project --host 0.0.0.0 --no-open
 ```
 
 There is no authentication, authorization, or TLS. A client that can reach the server can browse hidden, Git-ignored, and `.git` contents under the configured root, and the API reports that root's absolute path. Only bind to a non-loopback address on a trusted network, and use the host firewall or Tailscale access controls to restrict access.
@@ -30,7 +37,7 @@ There is no authentication, authorization, or TLS. A client that can reach the s
 Check that the root can be opened and report whether the required static assets exist without starting the server:
 
 ```sh
-python3 server.py --check
+./scripts/go.sh run ./cmd/code-browser --check
 ```
 
 ## Features
@@ -48,7 +55,7 @@ python3 server.py --check
 - Root-scoped commit history, changed files, root commits, rename information, and per-file commit diffs
 - Root containment checks that reject path traversal and paths resolving outside the configured root
 
-The server is read-only. It handles API operations with `GET`, does not provide file-writing operations, and invokes Git with optional locking disabled. It never stages, commits, resets, checks out, or otherwise mutates the browsed repository.
+The server is read-only. It handles API operations with `GET`, does not provide file-writing operations, and invokes native Git with optional locking disabled. It never stages, commits, resets, checks out, or otherwise mutates the browsed repository.
 
 Media eligibility and response types are selected from an extension allowlist; file signatures are not inspected. Media is streamed from a separate endpoint with MIME sniffing disabled. SVG files are displayed as isolated image resources and served with a restrictive sandbox policy; their markup is never inserted into the application DOM.
 
@@ -64,14 +71,16 @@ Media eligibility and response types are selected from an extension allowlist; f
 
 ## Structure
 
-- `server.py` contains the HTTP routes, CLI, and server startup.
-- `workspace.py` contains filesystem browsing and search.
-- `git_repository.py` contains read-only Git operations.
+- `cmd/code-browser` contains the CLI and server lifecycle.
+- `internal/httpserver` contains the HTTP routes and embedded-asset serving.
+- `internal/workspace` contains confined filesystem browsing and search.
+- `internal/gitrepo` contains the default `go-git` and optional native Git backends.
 - `static/index.html` and `static/style.css` define the application shell and presentation.
 - `static/js/app.js` wires the API, sidebar, and viewer ES modules together.
 - `static/js/api.js`, `icons.js`, `highlighter.js`, `sidebar.js`, and `viewer.js` contain the frontend concerns.
 - `static/vendor` contains the bundled third-party browser assets and their license notices.
-- `test_server.py` covers the backend, Git integration, and HTTP routes.
+- `server.py`, `workspace.py`, and `git_repository.py` retain the Python reference implementation.
+- Go tests cover the workspace, both Git backends, HTTP integration, and CLI parsing.
 
 ## Syntax Highlighting
 
@@ -92,8 +101,22 @@ PDF.js `6.1.200` is copyright Mozilla Foundation and contributors and licensed u
 ## Tests
 
 ```sh
+./scripts/go.sh test ./...
 python3 test_server.py
 ```
+
+Pull requests build and test Linux AMD64. Pushes and merges to `master`, version tags matching `v*.*.*`, and manual runs cross-compile Windows, macOS, and Linux artifacts for AMD64 and ARM64, with a SHA-256 file for each archive. The resulting Windows AMD64, macOS ARM64, and Linux AMD64 artifacts are verified and tested on native runners, including race, backend, and live-server smoke tests. Version tags create a GitHub Release containing all six archives and checksum files after the full matrix passes.
+
+## Development
+
+Install the pinned Go toolchain locally under the ignored `.tools` directory. The wrapper keeps Go caches inside the repository:
+
+```sh
+./scripts/setup-go.sh
+./scripts/go.sh test ./...
+```
+
+The setup script currently supports macOS and Linux on amd64 and arm64. It checks for `curl`, `tar`, and either `sha256sum` or `shasum` before downloading.
 
 ## License
 
