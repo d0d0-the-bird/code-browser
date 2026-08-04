@@ -2,7 +2,8 @@
 
 set -eu
 
-version="${GO_VERSION:-1.26.5}"
+root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+version="${GO_VERSION:-$(tr -d '[:space:]' < "$root/.go-version")}"
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
 machine="$(uname -m)"
 
@@ -42,7 +43,6 @@ case "$version:$os:$arch" in
         ;;
 esac
 
-root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tools="$root/.tools"
 go_root="$tools/go"
 go_bin="$go_root/bin/go"

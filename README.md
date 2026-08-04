@@ -105,6 +105,8 @@ PDF.js `6.1.200` is copyright Mozilla Foundation and contributors and licensed u
 python3 test_server.py
 ```
 
+GitHub Actions cross-compiles Windows, macOS, and Linux artifacts for AMD64 and ARM64, with a SHA-256 file for each archive. The resulting Windows AMD64, macOS ARM64, and Linux AMD64 artifacts are then verified and tested on native runners, including backend checks and a live-server smoke test.
+
 ## Development
 
 Install the pinned Go toolchain locally under the ignored `.tools` directory. The wrapper keeps Go caches inside the repository:

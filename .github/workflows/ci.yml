@@ -1,0 +1,310 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            artifact: code-browser-windows-amd64
+            archive: code-browser-windows-amd64.zip
+            executable: code-browser.exe
+          - goos: windows
+            goarch: arm64
+            artifact: code-browser-windows-arm64
+            archive: code-browser-windows-arm64.zip
+            executable: code-browser.exe
+          - goos: darwin
+            goarch: amd64
+            artifact: code-browser-darwin-amd64
+            archive: code-browser-darwin-amd64.tar.gz
+            executable: code-browser
+          - goos: darwin
+            goarch: arm64
+            artifact: code-browser-darwin-arm64
+            archive: code-browser-darwin-arm64.tar.gz
+            executable: code-browser
+          - goos: linux
+            goarch: amd64
+            artifact: code-browser-linux-amd64
+            archive: code-browser-linux-amd64.tar.gz
+            executable: code-browser
+          - goos: linux
+            goarch: arm64
+            artifact: code-browser-linux-arm64
+            archive: code-browser-linux-arm64.tar.gz
+            executable: code-browser
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+
+      - name: Build and package
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARTIFACT: ${{ matrix.artifact }}
+          ARCHIVE: ${{ matrix.archive }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          set -euo pipefail
+          mkdir -p "dist/$ARTIFACT"
+          go build -trimpath -o "dist/$ARTIFACT/$EXECUTABLE" ./cmd/code-browser
+          cp README.md LICENSE "dist/$ARTIFACT/"
+          if [ "$GOOS" = "windows" ]; then
+            (cd dist && zip -qr "$ARCHIVE" "$ARTIFACT")
+          else
+            tar -C dist -czf "dist/$ARCHIVE" "$ARTIFACT"
+          fi
+          (cd dist && sha256sum "$ARCHIVE" >"$ARCHIVE.sha256")
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.archive }}
+            dist/${{ matrix.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  test:
+    name: Test ${{ matrix.label }}
+    needs: build
+    if: ${{ !cancelled() }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux AMD64
+            platform: linux
+            runner: ubuntu-latest
+            artifact: code-browser-linux-amd64
+            archive: code-browser-linux-amd64.tar.gz
+            executable: code-browser
+          - label: Windows AMD64
+            platform: windows
+            runner: windows-latest
+            artifact: code-browser-windows-amd64
+            archive: code-browser-windows-amd64.zip
+            executable: code-browser.exe
+          - label: macOS ARM64
+            platform: macos
+            runner: macos-15
+            artifact: code-browser-darwin-arm64
+            archive: code-browser-darwin-arm64.tar.gz
+            executable: code-browser
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Run race tests
+        if: matrix.platform == 'linux'
+        run: go test -race ./...
+
+      - name: Run Python reference tests
+        if: matrix.platform == 'linux'
+        run: python3 test_server.py
+
+      - name: Download matching artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+
+      - name: Extract artifact
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c "$ARCHIVE.sha256"
+          else
+            shasum -a 256 -c "$ARCHIVE.sha256"
+          fi
+          tar -xzf "$ARCHIVE"
+
+      - name: Extract Windows artifact
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          $archive = "dist/$env:ARCHIVE"
+          $expected = ((Get-Content "$archive.sha256") -split "\s+")[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "SHA-256 mismatch for $env:ARCHIVE"
+          }
+          Expand-Archive -Path $archive -DestinationPath dist
+
+      - name: Verify Unix architecture
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          architecture="$(uname -m)"
+          if [ "$PLATFORM" = "linux" ] && [ "$architecture" != "x86_64" ]; then
+            echo "Expected Linux AMD64, got $architecture" >&2
+            exit 1
+          fi
+          if [ "$PLATFORM" = "macos" ] && [ "$architecture" != "arm64" ]; then
+            echo "Expected macOS ARM64, got $architecture" >&2
+            exit 1
+          fi
+
+      - name: Verify Windows architecture
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64") {
+            throw "Expected Windows AMD64, got $env:PROCESSOR_ARCHITECTURE"
+          }
+
+      - name: Check Unix artifact backends
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          set -euo pipefail
+          executable="dist/$ARTIFACT/$EXECUTABLE"
+          default_output="$($executable --check .)"
+          printf '%s\n' "$default_output"
+          grep -F "Git backend: go-git" <<<"$default_output"
+          native_output="$($executable --native-git --check .)"
+          printf '%s\n' "$native_output"
+          grep -F "Git backend: native" <<<"$native_output"
+
+      - name: Check Windows artifact backends
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          $executable = Join-Path "dist/$env:ARTIFACT" $env:EXECUTABLE
+          $defaultOutput = (& $executable --check .) -join "`n"
+          Write-Output $defaultOutput
+          if ($LASTEXITCODE -ne 0 -or $defaultOutput -notmatch "Git backend: go-git") {
+            throw "Default go-git check failed"
+          }
+          $nativeOutput = (& $executable --native-git --check .) -join "`n"
+          Write-Output $nativeOutput
+          if ($LASTEXITCODE -ne 0 -or $nativeOutput -notmatch "Git backend: native") {
+            throw "Native Git check failed"
+          }
+
+      - name: Smoke-test Unix server
+        if: matrix.platform != 'windows'
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          set -euo pipefail
+          executable="dist/$ARTIFACT/$EXECUTABLE"
+          log="$RUNNER_TEMP/code-browser.log"
+          "$executable" --host 127.0.0.1 --port 18787 --no-open . >"$log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill -TERM "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18787/api/info >"$RUNNER_TEMP/info.json"; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            cat "$log"
+            exit 1
+          fi
+          grep -F '"isGit":true' "$RUNNER_TEMP/info.json"
+          curl --fail --silent --output /dev/null http://127.0.0.1:18787/static/js/app.js
+          cleanup
+          trap - EXIT
+
+      - name: Smoke-test Windows server
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          $executable = Join-Path "dist/$env:ARTIFACT" $env:EXECUTABLE
+          $stdout = Join-Path $env:RUNNER_TEMP "code-browser.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "code-browser.stderr.log"
+          $process = Start-Process -FilePath $executable -ArgumentList @("--host", "127.0.0.1", "--port", "18787", "--no-open", ".") -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              try {
+                $info = Invoke-RestMethod -Uri "http://127.0.0.1:18787/api/info"
+                $ready = $true
+                break
+              } catch {
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $ready) {
+              Get-Content $stdout, $stderr
+              throw "Server did not become ready"
+            }
+            if (-not $info.isGit) {
+              throw "Expected repository information from smoke-test server"
+            }
+            $asset = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18787/static/js/app.js"
+            if ($asset.StatusCode -ne 200) {
+              throw "Static asset request failed"
+            }
+          } finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
