@@ -95,6 +95,20 @@ PDF.js `6.1.200` is copyright Mozilla Foundation and contributors and licensed u
 python3 test_server.py
 ```
 
+## Go Port
+
+The Go port is in progress. Its Git layer prefers the native Git executable and falls back to the pure-Go `go-git` implementation when Git is not installed.
+
+Install the pinned Go toolchain locally under the ignored `.tools` directory and use the wrapper to keep Go caches inside the repository:
+
+```sh
+./scripts/setup-go.sh
+./scripts/go.sh test ./...
+./scripts/go.sh run ./cmd/code-browser --check .
+```
+
+The setup script currently supports macOS and Linux on amd64 and arm64. It checks for `curl`, `tar`, and either `sha256sum` or `shasum` before downloading. The existing Python server remains the complete implementation while the port is underway.
+
 ## License
 
 Local Code Browser is available under the MIT License. See `LICENSE`.
