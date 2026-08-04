@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -129,7 +130,23 @@ func TestGoGitFallbackReportsLinkedWorktreeBranch(t *testing.T) {
 		t.Skip("native Git is required to create a linked worktree fixture")
 	}
 
-	base := t.TempDir()
+	base, err := os.MkdirTemp("", "code-browser-worktree-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// go-git 5.19.2 leaves commondir open until its file finalizer runs.
+		for attempt := 0; attempt < 10; attempt++ {
+			runtime.GC()
+			if err := os.RemoveAll(base); err == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := os.RemoveAll(base); err != nil {
+			t.Errorf("remove linked-worktree fixture: %v", err)
+		}
+	})
 	root := filepath.Join(base, "main")
 	if err := os.Mkdir(root, 0o755); err != nil {
 		t.Fatal(err)
