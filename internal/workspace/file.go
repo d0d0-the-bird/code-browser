@@ -61,7 +61,7 @@ func (w *Workspace) File(relativePath string) (FileResult, error) {
 	if len(data) > MaxFileSize {
 		return FileResult{}, apiError(http.StatusRequestEntityTooLarge, "file_too_large", "File is too large: "+relative)
 	}
-	if isBinary(data) || !utf8.Valid(data) {
+	if IsBinary(data) || !utf8.Valid(data) {
 		return FileResult{}, apiError(http.StatusUnsupportedMediaType, "binary_file", "Binary or non-UTF-8 file cannot be displayed: "+relative)
 	}
 

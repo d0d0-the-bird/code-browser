@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -39,6 +40,8 @@ type SearchResult struct {
 	Truncated bool          `json:"truncated"`
 }
 
+var ErrCandidateProviderUnavailable = errors.New("search candidate provider unavailable")
+
 func (w *Workspace) Search(ctx context.Context, query string, options SearchOptions) (SearchResult, error) {
 	if pythonStripSpace(query) == "" {
 		return SearchResult{}, apiError(http.StatusBadRequest, "invalid_query", "A search query is required")
@@ -72,6 +75,9 @@ func (w *Workspace) Search(ctx context.Context, query string, options SearchOpti
 		var err error
 		if w.candidates != nil {
 			candidates, err = w.candidates.SearchCandidates(ctx)
+			if errors.Is(err, ErrCandidateProviderUnavailable) {
+				candidates, err = w.searchCandidates(ctx)
+			}
 		} else {
 			candidates, err = w.searchCandidates(ctx)
 		}
@@ -94,7 +100,7 @@ func (w *Workspace) Search(ctx context.Context, query string, options SearchOpti
 			continue
 		}
 		data := w.readSearchFile(relative, fileScope)
-		if data == nil || isBinary(data) || !utf8.Valid(data) {
+		if data == nil || IsBinary(data) || !utf8.Valid(data) {
 			continue
 		}
 		for lineIndex, line := range splitLines(string(data)) {
@@ -280,4 +286,8 @@ func pythonStripSpace(value string) string {
 	return strings.TrimFunc(value, func(character rune) bool {
 		return unicode.IsSpace(character) || (character >= '\u001c' && character <= '\u001f')
 	})
+}
+
+func LineCount(content string) int {
+	return len(splitLines(content))
 }

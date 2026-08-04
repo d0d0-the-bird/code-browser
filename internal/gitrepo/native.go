@@ -17,30 +17,30 @@ type nativeBackend struct {
 	root    string
 }
 
+type gitCommandResult struct {
+	stdout   []byte
+	stderr   []byte
+	exitCode int
+}
+
 func (b *nativeBackend) info(ctx context.Context) (Info, error) {
-	inside, err := b.run(ctx, "rev-parse", "--is-inside-work-tree")
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	inside, err := b.execute(ctx, "rev-parse", "--is-inside-work-tree")
+	if err != nil {
 		return Info{}, err
 	}
-	if err != nil || strings.TrimSpace(inside) != "true" {
+	if inside.exitCode != 0 || strings.TrimSpace(string(inside.stdout)) != "true" {
 		return Info{Backend: BackendNative}, nil
 	}
 
-	branch, err := b.run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err := b.branch(ctx)
 	if err != nil {
-		shortHash, hashErr := b.run(ctx, "rev-parse", "--short", "HEAD")
-		if hashErr == nil && strings.TrimSpace(shortHash) != "" {
-			branch = "detached@" + strings.TrimSpace(shortHash)
-		} else {
-			branch = "HEAD"
-		}
+		return Info{}, err
 	}
-	branch = strings.TrimSpace(branch)
 
 	return Info{IsGit: true, Backend: BackendNative, Branch: &branch}, nil
 }
 
-func (b *nativeBackend) run(ctx context.Context, args ...string) (string, error) {
+func (b *nativeBackend) execute(ctx context.Context, args ...string) (gitCommandResult, error) {
 	commandCtx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 
@@ -60,11 +60,53 @@ func (b *nativeBackend) run(ctx context.Context, args ...string) (string, error)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if commandCtx.Err() != nil {
-			return "", commandCtx.Err()
+			if errors.Is(commandCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+				return gitCommandResult{}, &GitError{Message: "Git command timed out"}
+			}
+			return gitCommandResult{}, commandCtx.Err()
 		}
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) {
+			return gitCommandResult{stdout: stdout.Bytes(), stderr: stderr.Bytes(), exitCode: exitError.ExitCode()}, nil
+		}
+		return gitCommandResult{}, err
+	}
+	return gitCommandResult{stdout: stdout.Bytes(), stderr: stderr.Bytes(), exitCode: 0}, nil
+}
+
+func (b *nativeBackend) checked(ctx context.Context, allowed []int, args ...string) ([]byte, error) {
+	result, err := b.execute(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, exitCode := range allowed {
+		if result.exitCode == exitCode {
+			return result.stdout, nil
+		}
+	}
+	message := strings.TrimSpace(string(result.stderr))
+	if message == "" {
+		message = "Git command failed"
+	}
+	return nil, &GitError{Message: message}
+}
+
+func (b *nativeBackend) branch(ctx context.Context) (string, error) {
+	result, err := b.execute(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
 		return "", err
 	}
-	return stdout.String(), nil
+	if result.exitCode == 0 {
+		return strings.TrimSpace(string(result.stdout)), nil
+	}
+	result, err = b.execute(ctx, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if result.exitCode == 0 {
+		return "detached@" + strings.TrimSpace(string(result.stdout)), nil
+	}
+	return "HEAD", nil
 }
 
 func nativeGitEnvironment() []string {

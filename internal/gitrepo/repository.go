@@ -12,6 +12,14 @@ const (
 	BackendGoGit  = "go-git"
 )
 
+type GitError struct {
+	Message string
+}
+
+func (e *GitError) Error() string {
+	return e.Message
+}
+
 // Info is the Git portion of the code browser's repository metadata.
 type Info struct {
 	IsGit   bool
@@ -19,8 +27,72 @@ type Info struct {
 	Branch  *string
 }
 
+type StatusEntry struct {
+	Path           string `json:"path"`
+	OldPath        string `json:"oldPath,omitempty"`
+	IndexStatus    string `json:"indexStatus"`
+	WorktreeStatus string `json:"worktreeStatus"`
+	Kind           string `json:"kind"`
+}
+
+type StatusResult struct {
+	Branch  string        `json:"branch"`
+	Entries []StatusEntry `json:"entries"`
+}
+
+type DiffResult struct {
+	Path      string  `json:"path"`
+	Diff      string  `json:"diff"`
+	Status    *string `json:"status"`
+	Kind      *string `json:"kind"`
+	Additions int     `json:"additions"`
+	Deletions int     `json:"deletions"`
+}
+
+type CommitSummary struct {
+	OID          string `json:"oid"`
+	ShortOID     string `json:"shortOid"`
+	Subject      string `json:"subject"`
+	Author       string `json:"author"`
+	Date         string `json:"date"`
+	RelativeDate string `json:"relativeDate"`
+}
+
+type CommitList struct {
+	Commits []CommitSummary `json:"commits"`
+}
+
+type CommitFile struct {
+	Path    string `json:"path"`
+	OldPath string `json:"oldPath,omitempty"`
+	Status  string `json:"status"`
+}
+
+type CommitDetail struct {
+	OID          string       `json:"oid"`
+	ShortOID     string       `json:"shortOid"`
+	Subject      string       `json:"subject"`
+	Author       string       `json:"author"`
+	AuthorEmail  string       `json:"authorEmail"`
+	Date         string       `json:"date"`
+	RelativeDate string       `json:"relativeDate"`
+	Body         string       `json:"body"`
+	Files        []CommitFile `json:"files"`
+}
+
+type LineChange struct {
+	Line int    `json:"line"`
+	Kind string `json:"kind"`
+}
+
 type backend interface {
 	info(context.Context) (Info, error)
+	status(context.Context) (StatusResult, error)
+	diff(context.Context, string, string) (DiffResult, error)
+	commits(context.Context, string) (CommitList, error)
+	commit(context.Context, string) (CommitDetail, error)
+	commitDiff(context.Context, string, string, string) (DiffResult, error)
+	searchCandidates(context.Context) ([]string, error)
 }
 
 // Repository selects native Git when available and otherwise uses go-git.
@@ -61,5 +133,80 @@ func (r *Repository) Backend() string {
 }
 
 func (r *Repository) Info(ctx context.Context) (Info, error) {
-	return r.backend.info(ctx)
+	return callBackend(ctx, r.name, r.backend.info)
+}
+
+func (r *Repository) Status(ctx context.Context) (StatusResult, error) {
+	return callBackend(ctx, r.name, r.backend.status)
+}
+
+func (r *Repository) Diff(ctx context.Context, relativePath, diffContext string) (DiffResult, error) {
+	return callBackend(ctx, r.name, func(operationContext context.Context) (DiffResult, error) {
+		return r.backend.diff(operationContext, relativePath, diffContext)
+	})
+}
+
+func (r *Repository) Commits(ctx context.Context, limit string) (CommitList, error) {
+	return callBackend(ctx, r.name, func(operationContext context.Context) (CommitList, error) {
+		return r.backend.commits(operationContext, limit)
+	})
+}
+
+func (r *Repository) Commit(ctx context.Context, oid string) (CommitDetail, error) {
+	return callBackend(ctx, r.name, func(operationContext context.Context) (CommitDetail, error) {
+		return r.backend.commit(operationContext, oid)
+	})
+}
+
+func (r *Repository) CommitDiff(ctx context.Context, oid, relativePath, diffContext string) (DiffResult, error) {
+	return callBackend(ctx, r.name, func(operationContext context.Context) (DiffResult, error) {
+		return r.backend.commitDiff(operationContext, oid, relativePath, diffContext)
+	})
+}
+
+func (r *Repository) SearchCandidates(ctx context.Context) ([]string, error) {
+	return callBackend(ctx, r.name, r.backend.searchCandidates)
+}
+
+var goGitOperationSlots = make(chan struct{}, 4)
+
+type backendResult[T any] struct {
+	value T
+	err   error
+}
+
+func callBackend[T any](ctx context.Context, backendName string, operation func(context.Context) (T, error)) (T, error) {
+	if backendName != BackendGoGit {
+		return operation(ctx)
+	}
+	var zero T
+	operationContext, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	select {
+	case goGitOperationSlots <- struct{}{}:
+	case <-operationContext.Done():
+		return zero, fallbackContextError(ctx, operationContext)
+	}
+	results := make(chan backendResult[T], 1)
+	go func() {
+		defer func() { <-goGitOperationSlots }()
+		value, err := operation(operationContext)
+		results <- backendResult[T]{value: value, err: err}
+	}()
+	select {
+	case result := <-results:
+		return result.value, result.err
+	case <-operationContext.Done():
+		return zero, fallbackContextError(ctx, operationContext)
+	}
+}
+
+func fallbackContextError(parent, operation context.Context) error {
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	if errors.Is(operation.Err(), context.DeadlineExceeded) {
+		return &GitError{Message: "go-git operation timed out"}
+	}
+	return operation.Err()
 }

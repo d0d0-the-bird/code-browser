@@ -94,7 +94,7 @@ func extension(name string) string {
 	return path.Ext(base)
 }
 
-func isBinary(data []byte) bool {
+func IsBinary(data []byte) bool {
 	if len(data) == 0 {
 		return false
 	}
