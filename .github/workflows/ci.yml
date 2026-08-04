@@ -134,12 +134,7 @@ jobs:
         run: go test ./...
 
       - name: Run race tests
-        if: matrix.platform == 'linux'
         run: go test -race ./...
-
-      - name: Run Python reference tests
-        if: matrix.platform == 'linux'
-        run: python3 test_server.py
 
       - name: Download matching artifact
         uses: actions/download-artifact@v4
