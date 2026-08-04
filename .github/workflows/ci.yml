@@ -2,6 +2,10 @@ name: CI
 
 on:
   push:
+    branches:
+      - master
+    tags:
+      - "v*.*.*"
   pull_request:
   workflow_dispatch:
 
@@ -13,44 +17,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  configure:
+    name: Configure matrices
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.matrices.outputs.build }}
+      test: ${{ steps.matrices.outputs.test }}
+    steps:
+      - name: Select matrices
+        id: matrices
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            build='{"include":[{"goos":"linux","goarch":"amd64","artifact":"code-browser-linux-amd64","archive":"code-browser-linux-amd64.tar.gz","executable":"code-browser"}]}'
+            test='{"include":[{"label":"Linux AMD64","platform":"linux","runner":"ubuntu-latest","artifact":"code-browser-linux-amd64","archive":"code-browser-linux-amd64.tar.gz","executable":"code-browser"}]}'
+          else
+            build='{"include":[{"goos":"windows","goarch":"amd64","artifact":"code-browser-windows-amd64","archive":"code-browser-windows-amd64.zip","executable":"code-browser.exe"},{"goos":"windows","goarch":"arm64","artifact":"code-browser-windows-arm64","archive":"code-browser-windows-arm64.zip","executable":"code-browser.exe"},{"goos":"darwin","goarch":"amd64","artifact":"code-browser-darwin-amd64","archive":"code-browser-darwin-amd64.tar.gz","executable":"code-browser"},{"goos":"darwin","goarch":"arm64","artifact":"code-browser-darwin-arm64","archive":"code-browser-darwin-arm64.tar.gz","executable":"code-browser"},{"goos":"linux","goarch":"amd64","artifact":"code-browser-linux-amd64","archive":"code-browser-linux-amd64.tar.gz","executable":"code-browser"},{"goos":"linux","goarch":"arm64","artifact":"code-browser-linux-arm64","archive":"code-browser-linux-arm64.tar.gz","executable":"code-browser"}]}'
+            test='{"include":[{"label":"Linux AMD64","platform":"linux","runner":"ubuntu-latest","artifact":"code-browser-linux-amd64","archive":"code-browser-linux-amd64.tar.gz","executable":"code-browser"},{"label":"Windows AMD64","platform":"windows","runner":"windows-latest","artifact":"code-browser-windows-amd64","archive":"code-browser-windows-amd64.zip","executable":"code-browser.exe"},{"label":"macOS ARM64","platform":"macos","runner":"macos-15","artifact":"code-browser-darwin-arm64","archive":"code-browser-darwin-arm64.tar.gz","executable":"code-browser"}]}'
+          fi
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+          echo "test=$test" >>"$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: configure
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - goos: windows
-            goarch: amd64
-            artifact: code-browser-windows-amd64
-            archive: code-browser-windows-amd64.zip
-            executable: code-browser.exe
-          - goos: windows
-            goarch: arm64
-            artifact: code-browser-windows-arm64
-            archive: code-browser-windows-arm64.zip
-            executable: code-browser.exe
-          - goos: darwin
-            goarch: amd64
-            artifact: code-browser-darwin-amd64
-            archive: code-browser-darwin-amd64.tar.gz
-            executable: code-browser
-          - goos: darwin
-            goarch: arm64
-            artifact: code-browser-darwin-arm64
-            archive: code-browser-darwin-arm64.tar.gz
-            executable: code-browser
-          - goos: linux
-            goarch: amd64
-            artifact: code-browser-linux-amd64
-            archive: code-browser-linux-amd64.tar.gz
-            executable: code-browser
-          - goos: linux
-            goarch: arm64
-            artifact: code-browser-linux-arm64
-            archive: code-browser-linux-arm64.tar.gz
-            executable: code-browser
+      matrix: ${{ fromJSON(needs.configure.outputs.build) }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -94,31 +89,14 @@ jobs:
 
   test:
     name: Test ${{ matrix.label }}
-    needs: build
+    needs:
+      - configure
+      - build
     if: ${{ !cancelled() }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - label: Linux AMD64
-            platform: linux
-            runner: ubuntu-latest
-            artifact: code-browser-linux-amd64
-            archive: code-browser-linux-amd64.tar.gz
-            executable: code-browser
-          - label: Windows AMD64
-            platform: windows
-            runner: windows-latest
-            artifact: code-browser-windows-amd64
-            archive: code-browser-windows-amd64.zip
-            executable: code-browser.exe
-          - label: macOS ARM64
-            platform: macos
-            runner: macos-15
-            artifact: code-browser-darwin-arm64
-            archive: code-browser-darwin-arm64.tar.gz
-            executable: code-browser
+      matrix: ${{ fromJSON(needs.configure.outputs.test) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out repository
@@ -303,3 +281,32 @@ jobs:
               Stop-Process -Id $process.Id -Force
             }
           }
+
+  release:
+    name: Create GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - build
+      - test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: code-browser-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          fi

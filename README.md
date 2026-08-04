@@ -105,7 +105,7 @@ PDF.js `6.1.200` is copyright Mozilla Foundation and contributors and licensed u
 python3 test_server.py
 ```
 
-GitHub Actions cross-compiles Windows, macOS, and Linux artifacts for AMD64 and ARM64, with a SHA-256 file for each archive. The resulting Windows AMD64, macOS ARM64, and Linux AMD64 artifacts are then verified and tested on native runners, including backend checks and a live-server smoke test.
+Pull requests build and test Linux AMD64. Pushes and merges to `master`, version tags matching `v*.*.*`, and manual runs cross-compile Windows, macOS, and Linux artifacts for AMD64 and ARM64, with a SHA-256 file for each archive. The resulting Windows AMD64, macOS ARM64, and Linux AMD64 artifacts are verified and tested on native runners, including race, backend, and live-server smoke tests. Version tags create a GitHub Release containing all six archives and checksum files after the full matrix passes.
 
 ## Development
 
