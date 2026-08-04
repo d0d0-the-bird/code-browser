@@ -23,12 +23,13 @@ import (
 )
 
 type options struct {
-	root   string
-	host   string
-	port   int
-	noOpen bool
-	check  bool
-	help   bool
+	root      string
+	host      string
+	port      int
+	noOpen    bool
+	check     bool
+	nativeGit bool
+	help      bool
 }
 
 func main() {
@@ -52,7 +53,11 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	repository, err := gitrepo.Open(root)
+	var repositoryOptions []gitrepo.OpenOption
+	if options.nativeGit {
+		repositoryOptions = append(repositoryOptions, gitrepo.PreferNativeGit())
+	}
+	repository, err := gitrepo.Open(root, repositoryOptions...)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -149,6 +154,8 @@ func parseOptions(arguments []string) (options, error) {
 			result.noOpen = true
 		case argument == "--check":
 			result.check = true
+		case argument == "--native-git":
+			result.nativeGit = true
 		case argument == "--host" || argument == "--port":
 			if index+1 >= len(arguments) {
 				return options{}, fmt.Errorf("missing value for %s", argument)
@@ -223,5 +230,5 @@ func openBrowser(url string) error {
 }
 
 func printUsage(output io.Writer) {
-	fmt.Fprintln(output, "Usage: code-browser [root] [--host HOST] [--port PORT] [--no-open] [--check]")
+	fmt.Fprintln(output, "Usage: code-browser [root] [--host HOST] [--port PORT] [--no-open] [--native-git] [--check]")
 }

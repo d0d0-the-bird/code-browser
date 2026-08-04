@@ -15,7 +15,7 @@ import (
 )
 
 func TestOpenPrefersNativeGit(t *testing.T) {
-	repository, err := open(t.TempDir(), func(string) (string, error) {
+	repository, err := open(t.TempDir(), true, func(string) (string, error) {
 		return "/test/git", nil
 	})
 	if err != nil {
@@ -26,6 +26,23 @@ func TestOpenPrefersNativeGit(t *testing.T) {
 	}
 }
 
+func TestOpenDefaultsToGoGit(t *testing.T) {
+	lookupCalled := false
+	repository, err := open(t.TempDir(), false, func(string) (string, error) {
+		lookupCalled = true
+		return "/test/git", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lookupCalled {
+		t.Fatal("default selection looked for the Git executable")
+	}
+	if repository.Backend() != BackendGoGit {
+		t.Fatalf("backend = %q, want %q", repository.Backend(), BackendGoGit)
+	}
+}
+
 func TestOpenFallsBackToGoGit(t *testing.T) {
 	root := t.TempDir()
 	_, err := git.PlainInit(root, false)
@@ -33,7 +50,7 @@ func TestOpenFallsBackToGoGit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	repository, err := open(root, func(string) (string, error) {
+	repository, err := open(root, true, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -58,7 +75,7 @@ func TestOpenFallsBackToGoGit(t *testing.T) {
 func TestOpenFallsBackWhenGitIsNotOnPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	repository, err := Open(t.TempDir())
+	repository, err := Open(t.TempDir(), PreferNativeGit())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +85,7 @@ func TestOpenFallsBackWhenGitIsNotOnPath(t *testing.T) {
 }
 
 func TestGoGitFallbackHandlesNonRepository(t *testing.T) {
-	repository, err := open(t.TempDir(), func(string) (string, error) {
+	repository, err := open(t.TempDir(), false, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -91,7 +108,7 @@ func TestGoGitFallbackReportsBranch(t *testing.T) {
 	root := t.TempDir()
 	initCommittedRepository(t, root)
 
-	selected, err := open(root, func(string) (string, error) {
+	selected, err := open(root, false, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -121,7 +138,7 @@ func TestGoGitFallbackReportsLinkedWorktreeBranch(t *testing.T) {
 	linked := filepath.Join(base, "linked")
 	runGit(t, gitPath, "-C", root, "worktree", "add", "-b", "linked", linked)
 
-	selected, err := open(linked, func(string) (string, error) {
+	selected, err := open(linked, false, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -146,7 +163,7 @@ func TestGoGitFallbackDoesNotUseParentForBareRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	selected, err := open(bare, func(string) (string, error) {
+	selected, err := open(bare, false, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -167,7 +184,7 @@ func TestBackendsRespectCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	goGitRepository, err := open(root, func(string) (string, error) {
+	goGitRepository, err := open(root, false, func(string) (string, error) {
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
@@ -181,7 +198,7 @@ func TestBackendsRespectCancellation(t *testing.T) {
 	if err != nil {
 		t.Skip("native Git is not available")
 	}
-	nativeRepository, err := open(root, func(string) (string, error) {
+	nativeRepository, err := open(root, true, func(string) (string, error) {
 		return gitPath, nil
 	})
 	if err != nil {
@@ -202,7 +219,7 @@ func TestNativeGitIgnoresRepositoryEnvironmentOverrides(t *testing.T) {
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "missing.git"))
 	t.Setenv("GIT_WORK_TREE", t.TempDir())
 
-	selected, err := open(root, func(string) (string, error) {
+	selected, err := open(root, true, func(string) (string, error) {
 		return gitPath, nil
 	})
 	if err != nil {
@@ -219,7 +236,7 @@ func TestNativeGitIgnoresRepositoryEnvironmentOverrides(t *testing.T) {
 
 func TestOpenPropagatesLookupErrors(t *testing.T) {
 	want := errors.New("lookup failed")
-	_, err := open(t.TempDir(), func(string) (string, error) {
+	_, err := open(t.TempDir(), true, func(string) (string, error) {
 		return "", want
 	})
 	if !errors.Is(err, want) {

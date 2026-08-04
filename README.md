@@ -5,7 +5,7 @@ A read-only browser for a local source tree and its Git history. The Go server e
 ## Requirements
 
 - A modern browser with native ES module support
-- Git is optional; the server prefers native Git and falls back to `go-git` when the executable is unavailable
+- Git is optional; the server uses `go-git` by default
 
 ## Usage
 
@@ -17,6 +17,14 @@ From the repository root:
 ```
 
 The server browses the current directory by default, listens at `http://127.0.0.1:8787/`, and opens that address in the default browser. Use `--no-open`, `--host`, and `--port` to change this behavior.
+
+Use the native Git executable when it is available instead of the default `go-git` backend:
+
+```sh
+./scripts/go.sh run ./cmd/code-browser /path/to/project --native-git
+```
+
+If the executable is unavailable, `--native-git` falls back to `go-git`.
 
 To expose the browser over a trusted Tailscale network, for example:
 
@@ -66,7 +74,7 @@ Media eligibility and response types are selected from an extension allowlist; f
 - `cmd/code-browser` contains the CLI and server lifecycle.
 - `internal/httpserver` contains the HTTP routes and embedded-asset serving.
 - `internal/workspace` contains confined filesystem browsing and search.
-- `internal/gitrepo` contains the native Git and `go-git` backends.
+- `internal/gitrepo` contains the default `go-git` and optional native Git backends.
 - `static/index.html` and `static/style.css` define the application shell and presentation.
 - `static/js/app.js` wires the API, sidebar, and viewer ES modules together.
 - `static/js/api.js`, `icons.js`, `highlighter.js`, `sidebar.js`, and `viewer.js` contain the frontend concerns.

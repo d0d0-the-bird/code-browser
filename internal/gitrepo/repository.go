@@ -95,31 +95,51 @@ type backend interface {
 	searchCandidates(context.Context) ([]string, error)
 }
 
-// Repository selects native Git when available and otherwise uses go-git.
+// Repository provides read-only Git operations through the selected backend.
 type Repository struct {
 	backend backend
 	name    string
 }
 
-func Open(root string) (*Repository, error) {
-	return open(root, exec.LookPath)
+type openOptions struct {
+	preferNative bool
 }
 
-func open(root string, lookPath func(string) (string, error)) (*Repository, error) {
+type OpenOption func(*openOptions)
+
+// PreferNativeGit selects the Git executable when available and otherwise
+// retains the default go-git backend.
+func PreferNativeGit() OpenOption {
+	return func(options *openOptions) {
+		options.preferNative = true
+	}
+}
+
+func Open(root string, options ...OpenOption) (*Repository, error) {
+	configuration := openOptions{}
+	for _, option := range options {
+		option(&configuration)
+	}
+	return open(root, configuration.preferNative, exec.LookPath)
+}
+
+func open(root string, preferNative bool, lookPath func(string) (string, error)) (*Repository, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
 
-	gitPath, err := lookPath("git")
-	if err == nil {
-		return &Repository{
-			backend: &nativeBackend{gitPath: gitPath, root: absRoot},
-			name:    BackendNative,
-		}, nil
-	}
-	if !errors.Is(err, exec.ErrNotFound) {
-		return nil, err
+	if preferNative {
+		gitPath, lookupErr := lookPath("git")
+		if lookupErr == nil {
+			return &Repository{
+				backend: &nativeBackend{gitPath: gitPath, root: absRoot},
+				name:    BackendNative,
+			}, nil
+		}
+		if !errors.Is(lookupErr, exec.ErrNotFound) {
+			return nil, lookupErr
+		}
 	}
 
 	return &Repository{
