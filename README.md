@@ -2,6 +2,29 @@
 
 A mobile-first, read-only code browser for a local source tree and its Git history, with a responsive interface that also works on desktop. The Go server embeds and serves a native ES module frontend from `static/js`. No npm installation is required.
 
+## Screenshots
+
+<p align="center">
+  <a href="docs/images/mobile-file-explorer.png"><img src="docs/images/mobile-file-explorer.png" width="30%" alt="Mobile file explorer"></a>
+  <a href="docs/images/mobile-code-view.png"><img src="docs/images/mobile-code-view.png" width="30%" alt="Mobile source code view"></a>
+  <a href="docs/images/mobile-find-in-file.png"><img src="docs/images/mobile-find-in-file.png" width="30%" alt="Mobile in-file search"></a>
+</p>
+
+<p align="center">
+  <a href="docs/images/mobile-workspace-search.png"><img src="docs/images/mobile-workspace-search.png" width="30%" alt="Mobile workspace search"></a>
+  <a href="docs/images/mobile-git-changes-panel.png"><img src="docs/images/mobile-git-changes-panel.png" width="30%" alt="Mobile Git changes panel"></a>
+  <a href="docs/images/mobile-working-tree-diff.png"><img src="docs/images/mobile-working-tree-diff.png" width="30%" alt="Mobile working-tree diff"></a>
+</p>
+
+<p align="center">
+  <a href="docs/images/mobile-unified-diff.png"><img src="docs/images/mobile-unified-diff.png" width="30%" alt="Mobile unified diff"></a>
+  <a href="docs/images/mobile-added-file-diff.png"><img src="docs/images/mobile-added-file-diff.png" width="30%" alt="Mobile added-file diff"></a>
+</p>
+
+<p align="center">
+  <a href="docs/images/mobile-landscape-side-by-side-diff.png"><img src="docs/images/mobile-landscape-side-by-side-diff.png" width="95%" alt="Mobile landscape side-by-side diff"></a>
+</p>
+
 ## Requirements
 
 - A modern browser with native ES module support
